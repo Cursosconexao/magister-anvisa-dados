@@ -11,7 +11,7 @@ var CFG = Object.assign({
 var T = ["AMB90","AMB92","AMB96","AMB99","CIEFAS"];
 var NOME = {AMB90:"AMB 90",AMB92:"AMB 92",AMB96:"AMB 96",AMB99:"AMB 99",CIEFAS:"CIEFAS 2000"};
 var CHAVE = "mgamb_negociacao_v2", CHAVE_LISTA = "mgamb_negociacoes_v2";
-var root = document.getElementById("mgamb");
+var root = (CFG.container && document.querySelector("#"+CFG.container+" #mgamb")) || document.getElementById("mgamb");
 if (!root) return;
 
 /* ---------- utilitários ---------- */
@@ -42,8 +42,8 @@ function kpi(r,v,d){ return '<div class="kpi"><div class="r">'+r+'</div><div cla
 /* tabela responsiva: cols [{t, n, opc, prim}] ; linhas [{cls, c:[html|null]}]. Colunas "opc" somem quando todas as células são vazias (null). */
 function tabela(cols, linhas){
   var vis = cols.map(function(c,i){ return !c.opc || linhas.some(function(l){ return l.c[i]!=null && l.c[i]!==""; }); });
-  var h = '<div class="tab-wrap resp"><table class="resp"><thead><tr>'+cols.map(function(c,i){ return vis[i]?'<th'+(c.n?' class="n"':'')+'>'+c.t+'</th>':''; }).join("")+'</tr></thead><tbody>';
-  h += linhas.map(function(l){ return '<tr'+(l.cls?' class="'+l.cls+'"':'')+'>'+cols.map(function(c,i){ if(!vis[i]) return ""; var v=l.c[i]; var cl=[c.n?"n":"",c.prim?"prim":""].join(" ").trim(); return '<td data-l="'+esc(c.t)+'"'+(cl?' class="'+cl+'"':'')+'>'+(v==null?'<span class="mut">–</span>':v)+'</td>'; }).join("")+'</tr>'; }).join("");
+  var h = '<div class="tab-wrap resp"><table class="resp"><thead><tr>'+cols.map(function(c,i){ return vis[i]?'<th class="'+(c.n?'n ':'')+(c.nw?'nw':'')+'">'+c.t+'</th>':''; }).join("")+'</tr></thead><tbody>';
+  h += linhas.map(function(l){ return '<tr'+(l.cls?' class="'+l.cls+'"':'')+'>'+cols.map(function(c,i){ if(!vis[i]) return ""; var v=l.c[i]; var cl=[c.n?"n":"",c.prim?"prim":"",c.nw?"nw":""].join(" ").trim(); return '<td data-l="'+esc(c.t)+'"'+(cl?' class="'+cl+'"':'')+'>'+(v==null?'<span class="mut">–</span>':v)+'</td>'; }).join("")+'</tr>'; }).join("");
   return h+'</tbody></table></div>';
 }
 
@@ -100,24 +100,33 @@ function grupoDe(amb){ return DB.grupo[amb] || ""; }
 function aplicaT22(j){
   var cols = (j.cols||[]).map(function(c){ return c.k; }), ic = cols.indexOf("codigo"), it = cols.indexOf("termo"), is = cols.indexOf("situacao"), ii = cols.indexOf("inativado_em");
   if (ic<0 || it<0) return;
-  DB.t22 = {versao:j.versao||"", n:0};
-  (j.rows||[]).forEach(function(r){ var k = DB.tuss[r[ic]]; if(!k) return; k.d = r[it]; k.sit = is>=0 ? r[is] : ""; k.inat = ii>=0 ? r[ii] : ""; DB.t22.n++; });
+  DB.t22 = {versao:j.versao||"", n:0, sem:0, vig:0};
+  (j.rows||[]).forEach(function(r){
+    var cod = r[ic], sit = is>=0 ? r[is] : "", inat = ii>=0 ? r[ii] : "", ativo = !inat && !/inativ/i.test(sit||"");
+    if (ativo) DB.t22.vig++;
+    var k = DB.tuss[cod];
+    if (!k) { if (!ativo) return; k = DB.tuss[cod] = {tipo:"TUSS", c:cod, d:"", amb:[], txt:"", sem:true}; DB.tussLista.push(k); DB.t22.sem++; }
+    k.d = r[it]; k.sit = sit; k.inat = inat; DB.t22.n++;
+  });
   DB.tussLista.forEach(function(k){ k.txt = norm(k.d) + " " + k.amb.map(function(a){ return DB.codigos[a]?DB.codigos[a].txt:""; }).join(" "); });
+  DB.tussLista.sort(function(a,b){ return a.c<b.c?-1:1; });
 }
 function carregaT22(){
   if (!DB.depara || !CFG.tuss || window.MGAMB_T22 === false) return;
-  if (window.MGAMB_T22) { aplicaT22(window.MGAMB_T22); return; }
+  if (window.MGAMB_T22) { aplicaT22(window.MGAMB_T22); if ($("#mg-corpo")) trocaAba(); return; }
   fetch(CFG.tuss, {cache:"default"}).then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(j){ aplicaT22(j); if ($("#mg-corpo")) trocaAba(); }).catch(function(){});
 }
 function inativoTuss(t){ var k=DB.tuss[t]; return !!(k && (k.inat || /inativ/i.test(k.sit||""))); }
 function descTuss(t){ var k=DB.tuss[t]; return k ? (k.d || k.dAmb || "") : ""; }
 
 /* ---------- negociação ---------- */
-var PADRAO = { nome:"", base:"AMB92", subseq:true, ciefas:false, ch:0.41, filme:21.70, pctR:0, exc:[], reajPct:8, reajCasas:2 };
+var PADRAO = { nome:"", base:"AMB92", subseq:true, seq:null, ch:0.41, filme:21.70, pctR:0, exc:[], reajPct:8, reajCasas:2 };
 function normaliza(o){
   var s = Object.assign(clone(PADRAO), o||{});
   if (o && o.planos && o.ch==null) { var p=o.planos[o.plano]||o.planos.basico; if(p) s.ch=p.hm; }
   delete s.planos; delete s.plano;
+  if (!Array.isArray(s.seq)) { s.seq = seqPadrao(s.base); if (o && o.ciefas && s.seq.indexOf("CIEFAS")<0) s.seq.push("CIEFAS"); }
+  delete s.ciefas;
   s.exc = (s.exc||[]).map(function(e){ return {nome:e.nome||"", de:e.de||"", ate:e.ate||"", ch:num(e.ch!=null?e.ch:e.hm)}; });
   return s;
 }
@@ -163,11 +172,14 @@ window.MagisterAMB.negociacoes = function(lista){
   if ($("#mg-neg")) desenhaNeg();
 };
 
+function seqPadrao(base){ var i=T.indexOf(base), r=[]; for (var j=i+1;j<4;j++) r.push(T[j]); return r; }
 function cadeia(cfg){
   var c = [cfg.base];
-  if (cfg.subseq && cfg.base!=="CIEFAS") { var i=T.indexOf(cfg.base); for(var j=i+1;j<4;j++) c.push(T[j]); if(cfg.ciefas) c.push("CIEFAS"); }
+  if (cfg.subseq) { var sq = Array.isArray(cfg.seq) ? cfg.seq : seqPadrao(cfg.base); T.forEach(function(t){ if (t!==cfg.base && sq.indexOf(t)>=0) c.push(t); }); }
   return c;
 }
+function usaCH(cfg){ return cadeia(cfg).some(function(t){ return DB.tab[t] && DB.tab[t].moeda==="CH"; }); }
+function usaRS(cfg){ return cadeia(cfg).some(function(t){ return DB.tab[t] && DB.tab[t].moeda==="R$"; }); }
 function excecao(cfg, c){
   for (var i=0;i<(cfg.exc||[]).length;i++){
     var e = cfg.exc[i], de = String(e.de||"").replace(/\D/g,""), ate = String(e.ate||e.de||"").replace(/\D/g,"");
@@ -204,7 +216,12 @@ function qtdTxt(v,t){ return DB.tab[t].moeda==="CH" ? nf(v)+" CH" : brl(v); }
 
 /* ---------- estrutura ---------- */
 var ABA = CFG.modo==="depara" ? "depara" : "calc";
+function lerHash(){
+  var m = /amb=(\d{8})/.exec(location.hash||""), t = /tuss=(\d{8})/.exec(location.hash||"");
+  if (m && DB.codigos[m[1]]) { CALC = {c:m[1], t:null, v:0, tuss: t ? t[1] : null}; ABA = "calc"; }
+}
 function telaBase(){
+  if (CFG.modo!=="depara") lerHash();
   var info = T.map(function(t){ return '<span class="pilula">'+NOME[t]+' · '+(DB.tab[t]?DB.tab[t].n.toLocaleString("pt-BR"):0)+'</span>'; }).join("");
   if (DB.depara) info += '<span class="pilula tuss">De-para TUSS · '+DB.depara.pares.length.toLocaleString("pt-BR")+' pares</span>';
   var dep = CFG.modo==="depara";
@@ -249,8 +266,8 @@ function telaNeg(){
 }
 function resumoNeg(){
   var ch = cadeia(S).map(function(t){return NOME[t];}).join(" › ");
-  var h = (S.nome?'<span class="pilula ok">'+esc(S.nome)+'</span>':'')+'<span class="pilula pri">Tabela: '+esc(ch)+'</span><span class="pilula">CH '+nf(S.ch)+'</span><span class="pilula">Filme '+brl(S.filme)+'/m²</span>';
-  if (S.pctR) h += '<span class="pilula">Tabelas em R$ '+pc(S.pctR/100)+'</span>';
+  var h = (S.nome?'<span class="pilula ok">'+esc(S.nome)+'</span>':'')+'<span class="pilula pri">Tabela: '+esc(ch)+'</span>'+(usaCH(S)?'<span class="pilula">CH '+nf(S.ch)+'</span>':'')+'<span class="pilula">Filme '+brl(S.filme)+'/m²</span>';
+  if (S.pctR && usaRS(S)) h += '<span class="pilula">Tabelas em R$ '+pc(S.pctR/100)+'</span>';
   if (S.exc.length) h += '<span class="pilula al">'+S.exc.length+' CH diferenciado(s)</span>';
   if ($("#mg-negres")) $("#mg-negres").innerHTML = h;
 }
@@ -270,13 +287,14 @@ function desenhaNeg(){
    '<div><h4>Tabela de referência</h4><div class="grade" style="grid-template-columns:1fr">'+
      '<label class="cp">Tabela base do contrato<select id="mg-base">'+opsT+'</select></label>'+
      '<label class="chk"><input type="checkbox" id="mg-subseq"'+(S.subseq?" checked":"")+'> Usar tabelas subsequentes quando o código não existir na base</label>'+
-     '<label class="chk"><input type="checkbox" id="mg-ciefas"'+(S.ciefas?" checked":"")+'> Incluir CIEFAS 2000 no fim da subsequência</label>'+
+     (S.subseq ? '<div class="subseq"><div class="peq mut" style="margin-bottom:6px">Tabelas da subsequência, nesta ordem, depois da '+NOME[S.base]+':</div><div class="chips">'+T.filter(function(t){ return t!==S.base; }).map(function(t){ var on=S.seq.indexOf(t)>=0; return '<button type="button" class="chip'+(on?" on":"")+'" data-seq="'+t+'">'+(on?"✓ ":"")+NOME[t]+'</button>'; }).join("")+'</div></div>' : '')+
      '<p class="mut peq" style="margin:0">AMB 90 e 92 em quantidade de CH; AMB 96, 99 e CIEFAS já em reais. Se a negociação cair na CBHPM, use a aba Simulação CBHPM.</p></div></div>'+
-   '<div><h4>Valores negociados</h4><div class="grade">'+
-     '<label class="cp">Moeda de conversão (CH)<input type="text" inputmode="decimal" id="mg-ch" value="'+nf(S.ch)+'"></label>'+
+   '<div><h4>Valores negociados</h4><div class="grade valores">'+
+     (usaCH(S)?'<label class="cp">Moeda de conversão (CH)<input type="text" inputmode="decimal" id="mg-ch" value="'+nf(S.ch)+'"></label>':'')+
      '<label class="cp">Valor do m² de filme (R$)<input type="text" inputmode="decimal" id="mg-filme" value="'+nf(S.filme,2)+'"></label>'+
-     '<label class="cp">Acréscimo sobre tabelas em R$ (%)<input type="text" inputmode="decimal" id="mg-pctr" value="'+nf(S.pctR,2)+'"></label></div>'+
-   '<div class="card" style="background:var(--fundo);margin:12px 0 0;padding:14px"><h4>Reajuste do CH</h4><div class="grade"><label class="cp">Reajuste (%)<input type="text" inputmode="decimal" id="mg-rpct" value="'+nf(S.reajPct,2)+'"></label><label class="cp">Casas decimais do CH<select id="mg-rcasas"><option value="2"'+(S.reajCasas==2?" selected":"")+'>2 (arredonda)</option><option value="4"'+(S.reajCasas==4?" selected":"")+'>4</option></select></label></div><div id="mg-rres" class="peq" style="margin-top:8px"></div><div class="linha-bt" style="margin-top:8px"><button class="bt cont min" id="mg-raplica">Aplicar reajuste ao CH</button></div></div></div>'+
+     (usaRS(S)?'<label class="cp">Acréscimo em R$ (%)<input type="text" inputmode="decimal" id="mg-pctr" value="'+nf(S.pctR,2)+'"></label>':'')+'</div>'+
+     '<p class="mut peq" style="margin:8px 0 0">'+(usaCH(S)&&usaRS(S)?'CH para AMB 90/92; acréscimo para as tabelas em reais da subsequência.':usaCH(S)?'Tabelas em CH: o valor vem da quantidade de CH × moeda negociada.':'Tabelas em reais: informe o acréscimo negociado sobre o valor da tabela.')+'</p>'+
+   (usaCH(S)?'<div class="card" style="background:var(--fundo);margin:12px 0 0;padding:14px"><h4>Reajuste do CH</h4><div class="grade"><label class="cp">Reajuste (%)<input type="text" inputmode="decimal" id="mg-rpct" value="'+nf(S.reajPct,2)+'"></label><label class="cp">Casas decimais do CH<select id="mg-rcasas"><option value="2"'+(S.reajCasas==2?" selected":"")+'>2 (arredonda)</option><option value="4"'+(S.reajCasas==4?" selected":"")+'>4</option></select></label></div><div id="mg-rres" class="peq" style="margin-top:8px"></div><div class="linha-bt" style="margin-top:8px"><button class="bt cont min" id="mg-raplica">Aplicar reajuste ao CH</button></div></div>':'')+'</div>'+
   '</div>'+
   '<div class="sep"></div><h4>CH diferenciado por especialidade, grupo ou faixa de código</h4><p class="mut peq">Pelo começo do código (2 dígitos = especialidade, 4 = grupo). Ex.: Hemoterapia de 27 até 27 com CH 0,76. Para CH diferente por plano, salve uma negociação para cada plano.</p>'+
   (S.exc.length ? tabela([{t:"Nome",prim:true},{t:"De"},{t:"Até"},{t:"CH"},{t:""}], linhasE) : '')+
@@ -287,12 +305,12 @@ function desenhaNeg(){
   '<button class="bt leve" id="mg-padrao">Limpar parâmetros</button></div>';
 
   function upd(){ atualizaTudo(); }
-  $("#mg-base").addEventListener("change", function(){ S.base=this.value; upd(); });
-  $("#mg-subseq").addEventListener("change", function(){ S.subseq=this.checked; upd(); });
-  $("#mg-ciefas").addEventListener("change", function(){ S.ciefas=this.checked; upd(); });
-  $("#mg-ch").addEventListener("change", function(){ S.ch=num(this.value); upd(); reaj(); });
+  $("#mg-base").addEventListener("change", function(){ S.base=this.value; S.seq=seqPadrao(S.base); upd(); desenhaNeg(); });
+  $("#mg-subseq").addEventListener("change", function(){ S.subseq=this.checked; upd(); desenhaNeg(); });
+  $$("[data-seq]",c).forEach(function(b){ b.addEventListener("click", function(){ var t=b.getAttribute("data-seq"), i=S.seq.indexOf(t); if(i>=0) S.seq.splice(i,1); else S.seq.push(t); upd(); desenhaNeg(); }); });
+  if ($("#mg-ch")) $("#mg-ch").addEventListener("change", function(){ S.ch=num(this.value); upd(); reaj(); });
   $("#mg-filme").addEventListener("change", function(){ S.filme=num(this.value); upd(); });
-  $("#mg-pctr").addEventListener("change", function(){ S.pctR=num(this.value); upd(); });
+  if ($("#mg-pctr")) $("#mg-pctr").addEventListener("change", function(){ S.pctR=num(this.value); upd(); });
   $$("input[data-ex]",c).forEach(function(i){ i.addEventListener("change", function(){ var e=S.exc[+this.getAttribute("data-ex")], cp=this.getAttribute("data-cp"); e[cp] = cp==="ch" ? num(this.value) : this.value.trim(); upd(); }); });
   $$("[data-exdel]",c).forEach(function(b){ b.addEventListener("click", function(){ S.exc.splice(+this.getAttribute("data-exdel"),1); upd(); desenhaNeg(); }); });
   $("#mg-exadd").addEventListener("click", function(){ S.exc.push({nome:"",de:"",ate:"",ch:S.ch}); salvar(); desenhaNeg(); });
@@ -301,13 +319,14 @@ function desenhaNeg(){
   if ($("#mg-negatu")) $("#mg-negatu").addEventListener("click", function(){ var n=$("#mg-negnome").value.trim()||S.nome; negSalvar(n,true); });
   if ($("#mg-negdel")) $("#mg-negdel").addEventListener("click", function(){ if(this.getAttribute("data-ok")){ negExcluir(NEG.atual); } else { this.setAttribute("data-ok","1"); this.textContent="Confirmar exclusão"; } });
   function reaj(){
+    if (!$("#mg-rpct")) return;
     var pct=num($("#mg-rpct").value), casas=+$("#mg-rcasas").value, m=Math.pow(10,casas);
     S.reajPct=pct; S.reajCasas=casas; salvar();
     var a = Math.round(S.ch*(1+pct/100)*m)/m;
     $("#mg-rres").innerHTML = 'CH '+nf(S.ch)+' → <b>'+nf(a)+'</b> ('+pc(S.ch?a/S.ch-1:0)+' efetivo)'+(casas===2?'<div class="mut" style="margin-top:4px">Com 2 casas o reajuste efetivo pode ficar diferente do percentual negociado.</div>':'');
   }
-  $("#mg-rpct").addEventListener("input", reaj); $("#mg-rcasas").addEventListener("change", reaj);
-  $("#mg-raplica").addEventListener("click", function(){
+  if ($("#mg-rpct")) { $("#mg-rpct").addEventListener("input", reaj); $("#mg-rcasas").addEventListener("change", reaj); }
+  if ($("#mg-raplica")) $("#mg-raplica").addEventListener("click", function(){
     var pct=num($("#mg-rpct").value), m=Math.pow(10,+$("#mg-rcasas").value);
     S.ch=Math.round(S.ch*(1+pct/100)*m)/m;
     S.exc.forEach(function(e){ e.ch=Math.round(num(e.ch)*(1+pct/100)*m)/m; });
@@ -344,7 +363,7 @@ function widgetBusca(box, aoEscolher, ph){
     if(!res.length){ lst.innerHTML = inp.value.trim() ? '<div class="op mut">Nenhum procedimento encontrado.</div>' : ""; lst.classList.toggle("on", !!inp.value.trim()); return; }
     lst.innerHTML = res.map(function(k,i){
       var tu = k.tipo==="AMB" ? tussDe(k.c) : null;
-      var info = k.tipo==="AMB" ? k.tabs.map(function(t){return NOME[t];}).join(" · ") + (tu.length?" · TUSS "+tu.slice(0,3).join(", ")+(tu.length>3?"…":""):"") : (k.amb.length===1?"1 código AMB: "+fcod(k.amb[0]) : k.amb.length+" códigos AMB correspondentes");
+      var info = k.tipo==="AMB" ? k.tabs.map(function(t){return NOME[t];}).join(" · ") + (tu.length?" · TUSS "+tu.slice(0,3).join(", ")+(tu.length>3?"…":""):"") : (!k.amb.length ? "Sem correlação na AMB" : k.amb.length===1?"1 código AMB: "+fcod(k.amb[0]) : k.amb.length+" códigos AMB correspondentes");
       return '<button type="button" class="op'+(i===sel?" sel":"")+'" data-i="'+i+'"><span class="tag '+(k.tipo==="AMB"?"a":"t")+'">'+k.tipo+'</span><b>'+(k.tipo==="AMB"?fcod(k.c):k.c)+'</b>'+esc(k.d||k.dAmb||"")+'<small>'+info+'</small></button>'; }).join("");
     lst.classList.add("on");
     $$(".op[data-i]",lst).forEach(function(b){ b.addEventListener("mousedown", function(ev){ ev.preventDefault(); escolhe(+b.getAttribute("data-i")); }); });
@@ -411,6 +430,7 @@ function resCalc(){
   if (CALC.tuss) {
     var kt = DB.tuss[CALC.tuss];
     h += '<div class="sep"></div><div class="linha-bt"><span class="tag t">TUSS</span><b>'+kt.c+'</b> <span>'+esc(kt.d||kt.dAmb||"")+'</span>'+(inativoTuss(kt.c)?'<span class="pilula al">Inativo na TUSS'+(kt.inat?' desde '+esc(kt.inat):'')+'</span>':'')+'</div>';
+    if (!kt.amb.length) { el.innerHTML = h + '<div class="aviso al">Código TUSS vigente sem correlação na AMB: não há procedimento equivalente nas tabelas AMB 90, 92, 96 e 99 para calcular. Use a aba Cálculo CBHPM.</div>'; return; }
     if (kt.amb.length>1) h += '<p class="mut peq" style="margin-top:6px">Este TUSS corresponde a '+kt.amb.length+' códigos AMB. Escolha o que foi realizado:</p>';
     h += cardsTuss(CALC.tuss, CALC.c);
     if (!CALC.c){ el.innerHTML = h; ligaCards(); return; }
@@ -550,7 +570,7 @@ function telaConta(){
   }
   ["#mg-udt","#mg-uhr","#mg-ufer"].forEach(function(s){ $(s).addEventListener("change", verUrg); });
   widgetBusca($("#mg-kbusca"), function(tipo, c){
-    if (tipo==="TUSS"){ var k=DB.tuss[c]; if(k.amb.length===1){ addContaCod(k.amb[0], c); CONTA.escolhaTuss=null; } else CONTA.escolhaTuss=c; }
+    if (tipo==="TUSS"){ var k=DB.tuss[c]; if(!k.amb.length){ CONTA.escolhaTuss=null; CONTA.semCorr=c; } else if(k.amb.length===1){ addContaCod(k.amb[0], c); CONTA.escolhaTuss=null; } else CONTA.escolhaTuss=c; }
     else { addContaCod(c); CONTA.escolhaTuss=null; }
     desenhaConta();
   }, DB.depara ? "Adicionar procedimento: código AMB, TUSS ou descrição" : "Adicionar procedimento: código ou descrição");
@@ -564,6 +584,8 @@ function desenhaConta(){
       et.innerHTML = '<div class="aviso inf" style="margin-top:12px"><b>TUSS '+kt.c+'</b> corresponde a '+kt.amb.length+' códigos AMB. Escolha o realizado para incluir na conta. <button class="bt leve min" id="mg-ktfecha" style="margin-left:6px">Cancelar</button></div>'+cardsTuss(kt.c);
       $$(".opcao[data-amb]",et).forEach(function(b){ b.addEventListener("click", function(){ addContaCod(b.getAttribute("data-amb"), CONTA.escolhaTuss); CONTA.escolhaTuss=null; desenhaConta(); }); });
       $("#mg-ktfecha").addEventListener("click", function(){ CONTA.escolhaTuss=null; desenhaConta(); });
+    } else if (CONTA.semCorr) {
+      et.innerHTML = '<div class="aviso al" style="margin-top:12px">TUSS '+esc(CONTA.semCorr)+' é vigente, mas não tem correlação na AMB; não entra na conta.</div>'; CONTA.semCorr = null;
     } else et.innerHTML = "";
   }
   if (!CONTA.itens.length){ box.innerHTML = '<div class="vazio">Nenhum procedimento na conta. Busque acima ou use "Adicionar à conta" na aba Calcular procedimento.<br><button class="bt leve min" id="mg-exemplo" style="margin-top:10px">Carregar exemplo do curso</button></div>'; out.innerHTML="";
@@ -640,8 +662,8 @@ function desenhaConta(){
 
 /* ---------- aba 3: impacto na carteira ---------- */
 var IMP = {txt:"", A:null, B:null, completo:false, filtro:"", res:null, entrada:"auto", regra1n:"maior"};
-function cenarioDe(cfg){ return {base:cfg.base, subseq:cfg.subseq, ciefas:cfg.ciefas, ch:cfg.ch, filme:cfg.filme, pctR:cfg.pctR}; }
-function cfgDe(c){ return {base:c.base, subseq:c.subseq, ciefas:c.ciefas, ch:c.ch, filme:c.filme, pctR:c.pctR, exc:S.exc}; }
+function cenarioDe(cfg){ return {base:cfg.base, subseq:cfg.subseq, seq:(cfg.seq||seqPadrao(cfg.base)).slice(), ch:cfg.ch, filme:cfg.filme, pctR:cfg.pctR}; }
+function cfgDe(c){ return {base:c.base, subseq:c.subseq, seq:c.seq, ch:c.ch, filme:c.filme, pctR:c.pctR, exc:S.exc}; }
 function telaImp(){
   if (!IMP.A){ IMP.A = cenarioDe(S); var m=Math.pow(10,S.reajCasas||2); IMP.B = clone(IMP.A); IMP.B.ch=Math.round(IMP.A.ch*(1+S.reajPct/100)*m)/m; IMP.B.pctR = Math.round(((1+IMP.A.pctR/100)*(1+S.reajPct/100)-1)*10000)/100; }
   function cen(id, c){
@@ -661,7 +683,7 @@ function telaImp(){
   '<label class="cp">TUSS com mais de um AMB (1×n)<select id="mg-i1n"><option value="maior"'+(IMP.regra1n==="maior"?" selected":"")+'>Usar o AMB de maior valor</option><option value="menor"'+(IMP.regra1n==="menor"?" selected":"")+'>Usar o AMB de menor valor</option><option value="primeiro"'+(IMP.regra1n==="primeiro"?" selected":"")+'>Usar o primeiro do de-para</option></select></label></div>':'')+
   '</div><div class="grade" style="grid-template-columns:1fr">'+cen("A",IMP.A)+cen("B",IMP.B)+'</div></div>'+
   '<div class="linha-bt" style="margin-top:12px"><label class="chk"><input type="checkbox" id="mg-icomp"'+(IMP.completo?" checked":"")+'> Incluir auxiliares e anestesista previstos na tabela</label><button class="bt" id="mg-icalc">Calcular impacto</button></div></div><div id="mg-ires"></div>';
-  $$("[data-c]").forEach(function(i){ i.addEventListener("change", function(){ var c=IMP[i.getAttribute("data-c")], k=i.getAttribute("data-k"); c[k] = i.type==="checkbox" ? i.checked : (k==="base" ? i.value : num(i.value)); }); });
+  $$("[data-c]").forEach(function(i){ i.addEventListener("change", function(){ var c=IMP[i.getAttribute("data-c")], k=i.getAttribute("data-k"); c[k] = i.type==="checkbox" ? i.checked : (k==="base" ? i.value : num(i.value)); if (k==="base") c.seq = seqPadrao(i.value); }); });
   $("#mg-itxt").addEventListener("input", function(){ IMP.txt=this.value; });
   $("#mg-icomp").addEventListener("change", function(){ IMP.completo=this.checked; });
   if ($("#mg-ient")) { $("#mg-ient").addEventListener("change", function(){ IMP.entrada=this.value; }); $("#mg-i1n").addEventListener("change", function(){ IMP.regra1n=this.value; }); }
@@ -712,7 +734,7 @@ function desenhaImp(){
   '<div class="kpi dest"><div class="r">Diferença B − A</div><div class="v">'+brl(dif)+'</div><div class="d">'+pc(dp)+'</div></div>'+
   kpi("Códigos calculados",R.lin.length.toLocaleString("pt-BR"),nf(R.qT,2)+" na quantidade total")+'</div>';
   if (R.n1n) h += '<div class="aviso inf">'+R.n1n+' código(s) TUSS com mais de um AMB no de-para: usado o '+({maior:"de maior valor",menor:"de menor valor",primeiro:"primeiro do de-para"})[IMP.regra1n]+'. Na conta, escolha o AMB realizado.</div>';
-  if (R.nf.length) h += '<div class="aviso al">'+R.nf.length+' código(s) sem correspondência nas tabelas dos dois cenários'+(DB.depara?" ou no de-para":"")+': '+R.nf.slice(0,15).map(function(x){return x[0];}).join(", ")+(R.nf.length>15?"…":"")+'</div>';
+  if (R.nf.length) h += '<div class="aviso al">'+R.nf.length+' código(s) sem correspondência nas tabelas dos dois cenários'+(DB.depara?" ou sem correlação na AMB":"")+': '+R.nf.slice(0,15).map(function(x){return x[0];}).join(", ")+(R.nf.length>15?"…":"")+'</div>';
   if (R.ign) h += '<div class="aviso inf">'+R.ign+' linha(s) ignorada(s) por não começarem com um código válido (cabeçalho, por exemplo).</div>';
   var semA = R.lin.filter(function(x){return !x.A;}).length, semB = R.lin.filter(function(x){return !x.B;}).length;
   if (semA||semB) h += '<div class="aviso al">'+(semA? semA+' código(s) só existem no cenário B. ':'')+(semB? semB+' código(s) só existem no cenário A. ':'')+'Esses itens entram com zero no cenário em que não existem.</div>';
@@ -743,36 +765,67 @@ function desenhaImp(){
 }
 
 /* ---------- aba 4: de-para TUSS × AMB ---------- */
-var DP = {q:""};
+var DP = {q:"", f:"todos"};
+function linkCalc(amb, tuss){
+  if (CFG.modo!=="depara") return '<button class="bt leve min" data-calc="'+amb+'" data-t="'+(tuss||"")+'">Calcular</button>';
+  var u = location.pathname + "?page=procedimentos&search=amb#amb=" + amb + (tuss?"&tuss="+tuss:"");
+  return '<a class="bt leve min" href="'+esc(u)+'" target="_top" style="text-decoration:none">Calcular</a>';
+}
+function paresDe(k){
+  if (k.tipo==="TUSS") return k.amb.length ? k.amb.map(function(a){ return [a,k.c]; }) : [[null,k.c]];
+  var t = tussDe(k.c); return t.length ? t.map(function(x){ return [k.c,x]; }) : [[k.c,null]];
+}
+function filtroDP(p){
+  var kt = p[1] ? DB.tuss[p[1]] : null;
+  if (DP.f==="com") return p[0] && p[1];
+  if (DP.f==="sem") return !p[0] && kt && !inativoTuss(p[1]);
+  if (DP.f==="inativos") return p[1] && inativoTuss(p[1]);
+  if (DP.f==="1n") return kt && kt.amb.length>1;
+  return true;
+}
+function todosPares(){ var r=[]; DB.tussLista.forEach(function(k){ r = r.concat(paresDe(k)); }); return r; }
 function telaDepara(){
   var c = $("#mg-corpo");
-  if (!DB.depara){ c.innerHTML = '<div class="card"><h3>De-para TUSS × AMB</h3><div class="aviso al">O de-para ainda não foi carregado na base. Assim que for publicado, a pesquisa por TUSS fica disponível aqui e nas outras abas.</div></div>'; return; }
-  var n1n = DB.tussLista.filter(function(k){return k.amb.length>1;}).length, namb = Object.keys(DB.ambTuss).length;
-  c.innerHTML = '<div class="card"><h3>De-para TUSS × AMB</h3><p class="mut">Pesquise pelo código TUSS ou AMB, ou por parte da descrição. Base: '+DB.depara.pares.length.toLocaleString("pt-BR")+' pares, '+DB.tussLista.length.toLocaleString("pt-BR")+' códigos TUSS ('+n1n.toLocaleString("pt-BR")+' com mais de um AMB) e '+namb.toLocaleString("pt-BR")+' códigos AMB'+(DB.depara.fonte?' · fonte: '+esc(DB.depara.fonte):'')+(DB.t22?' · descrições da TUSS '+esc(DB.t22.versao):'')+'.</p>'+
-    '<div class="linha-bt"><input type="text" id="mg-dq" placeholder="Código TUSS, código AMB ou descrição" value="'+esc(DP.q)+'" style="flex:1 1 280px;width:auto"><button class="bt cont" id="mg-dcsv">Baixar de-para completo (CSV)</button></div><div id="mg-dres" style="margin-top:12px"></div></div>';
+  if (!DB.depara){ c.innerHTML = '<div class="card"><h3>De-para TUSS × AMB</h3><div class="aviso al">O de-para ainda não foi carregado na base.</div></div>'; return; }
+  var n1n = DB.tussLista.filter(function(k){return k.amb.length>1;}).length, ncom = DB.tussLista.filter(function(k){return k.amb.length;}).length, namb = Object.keys(DB.ambTuss).length;
+  var sem = DB.t22 ? DB.t22.sem : null, inat = DB.tussLista.filter(function(k){ return k.amb.length && inativoTuss(k.c); }).length;
+  var chips = [["todos","Todos"],["com","Com correlação · "+ncom.toLocaleString("pt-BR")],["1n","TUSS com mais de um AMB · "+n1n.toLocaleString("pt-BR")],["sem","Sem correlação na AMB"+(sem!=null?" · "+sem.toLocaleString("pt-BR"):"")],["inativos","TUSS inativos · "+inat.toLocaleString("pt-BR")]];
+  c.innerHTML = '<div class="card"><h3>De-para TUSS × AMB</h3>'+
+    '<div class="kpis">'+kpi("Códigos TUSS com correlação",ncom.toLocaleString("pt-BR"),n1n.toLocaleString("pt-BR")+" com mais de um AMB")+kpi("Códigos AMB correlacionados",namb.toLocaleString("pt-BR"),"AMB 90, 92, 96 e 99")+kpi("TUSS vigentes sem correlação na AMB",sem!=null?sem.toLocaleString("pt-BR"):"…",DB.t22?"Tabela 22 · versão "+esc(DB.t22.versao):"carregando a Tabela 22")+'</div>'+
+    '<p class="mut peq">Fonte da correlação: '+esc(DB.depara.fonte||"Produção da Conexão")+(DB.t22?'. Descrições e situação: TUSS Tabela 22, versão '+esc(DB.t22.versao)+' (ANS)':'')+'.</p>'+
+    '<div class="linha-bt" style="margin:10px 0"><input type="text" id="mg-dq" placeholder="Código TUSS, código AMB ou descrição" value="'+esc(DP.q)+'" style="flex:1 1 280px;width:auto"><button class="bt cont" id="mg-dcsv">Baixar de-para completo (CSV)</button></div>'+
+    '<div class="chips" id="mg-dfil">'+chips.map(function(x){ return '<button type="button" class="chip'+(DP.f===x[0]?" on":"")+'" data-f="'+x[0]+'">'+x[1]+'</button>'; }).join("")+'</div>'+
+    '<div id="mg-dres" style="margin-top:12px"></div></div>';
   var tm;
   $("#mg-dq").addEventListener("input", function(){ DP.q=this.value; clearTimeout(tm); tm=setTimeout(resDepara,150); });
+  $$("#mg-dfil [data-f]").forEach(function(b){ b.addEventListener("click", function(){ DP.f=b.getAttribute("data-f"); $$("#mg-dfil [data-f]").forEach(function(x){ x.classList.toggle("on", x===b); }); resDepara(); }); });
   $("#mg-dcsv").addEventListener("click", function(){
     var L=[["TUSS","Descrição TUSS","Situação TUSS","Código AMB","Descrição AMB","Grupo","Tabelas AMB","Relação"]];
-    DB.depara.pares.forEach(function(p){ var k=DB.codigos[p[0]], kt=DB.tuss[p[1]]; L.push([p[1],kt.d||p[2]||"",inativoTuss(p[1])?"Inativo":(DB.t22?"Ativo":""),fcod(p[0]),k?k.d:"não encontrado nas tabelas",grupoDe(p[0]),k?k.tabs.map(function(t){return NOME[t];}).join(", "):"",(kt.amb.length>1?"1×"+kt.amb.length:"1×1")+(tussDe(p[0]).length>1?" (AMB com "+tussDe(p[0]).length+" TUSS)":"")]); });
-    baixarCSV("depara_tuss_amb.csv", L);
+    todosPares().forEach(function(p){ var k=p[0]?DB.codigos[p[0]]:null, kt=DB.tuss[p[1]];
+      L.push([p[1], kt.d||"", inativoTuss(p[1])?"Inativo":(DB.t22?"Vigente":""), p[0]?fcod(p[0]):"", p[0]?(k?k.d:"não encontrado nas tabelas"):"Sem correlação na AMB", p[0]?grupoDe(p[0]):"", k?k.tabs.map(function(t){return NOME[t];}).join(", "):"", !p[0]?"Sem correlação na AMB":(kt.amb.length>1?"1×"+kt.amb.length:"1×1")]); });
+    baixarCSV("depara_tuss_amb"+(DB.t22?"_"+DB.t22.versao:"")+".csv", L);
   });
   resDepara();
 }
 function resDepara(){
-  var el = $("#mg-dres"), q = DP.q.trim();
-  if (!q){ el.innerHTML = '<div class="vazio">Digite um código ou descrição para ver a correlação.</div>'; return; }
-  var achados = buscar(q, 40, null), pares = [], visto = {};
-  achados.forEach(function(k){
-    var lista = k.tipo==="TUSS" ? k.amb.map(function(a){ return [a,k.c]; }) : tussDe(k.c).map(function(t){ return [k.c,t]; });
-    if (k.tipo==="AMB" && !lista.length) lista = [[k.c,null]];
-    lista.forEach(function(p){ var key=p[0]+"|"+p[1]; if(!visto[key]){ visto[key]=1; pares.push(p); } });
-  });
-  if (!pares.length){ el.innerHTML = '<div class="vazio">Nenhuma correlação encontrada.</div>'; return; }
-  el.innerHTML = tabela([{t:"TUSS",prim:true},{t:"Descrição TUSS",opc:true},{t:"AMB"},{t:"Descrição AMB"},{t:"Grupo",opc:true},{t:"Tabelas"},{t:"Relação",opc:true},{t:"",opc:true}],
-    pares.slice(0,200).map(function(p){ var k=DB.codigos[p[0]], kt=p[1]?DB.tuss[p[1]]:null;
-      return {c:[p[1]?'<b>'+p[1]+'</b>'+(inativoTuss(p[1])?' <span class="pilula al">inativo</span>':''):'<span class="pilula al">sem TUSS</span>', kt&&kt.d?esc(kt.d):null, '<b>'+fcod(p[0])+'</b>', k?esc(k.d):'<span class="mut">não está nas tabelas AMB</span>', grupoDe(p[0])?esc(grupoDe(p[0])):null, k?k.tabs.map(function(t){return NOME[t];}).join(", "):null, kt?(kt.amb.length>1?'<span class="pilula al">1×'+kt.amb.length+'</span>':'1×1'):null, (k && CFG.modo!=="depara")?'<button class="bt leve min" data-calc="'+p[0]+'" data-t="'+(p[1]||"")+'">Calcular</button>':null]}; }))+
-    (pares.length>200?'<p class="mut peq">Mostrando 200 de '+pares.length+'. Refine a pesquisa.</p>':'');
+  var el = $("#mg-dres"); if (!el) return;
+  var q = DP.q.trim(), pares = [], visto = {};
+  if (!q && DP.f==="todos"){ el.innerHTML = '<div class="vazio">Digite um código ou descrição, ou escolha um filtro acima.</div>'; return; }
+  if (DP.f==="sem" && !DB.t22){ el.innerHTML = '<div class="vazio">Carregando os códigos vigentes da Tabela 22…</div>'; return; }
+  var fontes = q ? buscar(q, 60, null) : DB.tussLista;
+  fontes.forEach(function(k){ paresDe(k).forEach(function(p){ var key=p[0]+"|"+p[1]; if(!visto[key] && filtroDP(p)){ visto[key]=1; pares.push(p); } }); });
+  if (!pares.length){ el.innerHTML = '<div class="vazio">Nenhum código encontrado.</div>'; return; }
+  el.innerHTML = '<p class="mut peq">'+pares.length.toLocaleString("pt-BR")+' linha(s)'+(pares.length>300?' · mostrando 300; refine a pesquisa ou baixe o CSV':'')+'</p>'+
+    tabela([{t:"TUSS",prim:true,nw:true},{t:"Descrição TUSS",opc:true},{t:"AMB",nw:true},{t:"Descrição AMB"},{t:"Grupo",opc:true,nw:true},{t:"Tabelas",opc:true},{t:"Relação",opc:true,nw:true},{t:"",opc:true,nw:true}],
+    pares.slice(0,300).map(function(p){ var k=p[0]?DB.codigos[p[0]]:null, kt=p[1]?DB.tuss[p[1]]:null;
+      return {c:[p[1]?'<b>'+p[1]+'</b>'+(inativoTuss(p[1])?'<div><span class="pilula al">inativo</span></div>':''):'<span class="pilula al">sem TUSS</span>',
+        kt&&kt.d?esc(kt.d):null,
+        p[0]?'<b>'+fcod(p[0])+'</b>':'<span class="pilula sem">Sem correlação</span>',
+        p[0]?(k?esc(k.d):'<span class="mut">não está nas tabelas AMB</span>'):'<span class="mut">Sem correlação na AMB</span>',
+        p[0]&&grupoDe(p[0])?esc(grupoDe(p[0])):null,
+        k?k.tabs.map(function(t){return NOME[t].replace("AMB ","");}).join(" · "):null,
+        !p[0]?null:(kt?(kt.amb.length>1?'<span class="pilula al">1×'+kt.amb.length+'</span>':'1×1'):null),
+        k?linkCalc(p[0],p[1]):null]}; }));
   $$("[data-calc]",el).forEach(function(b){ b.addEventListener("click", function(){ CALC={c:b.getAttribute("data-calc"), t:null, v:0, tuss:b.getAttribute("data-t")||null}; ABA="calc"; trocaAba(); }); });
 }
 

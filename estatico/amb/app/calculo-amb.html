@@ -1,6 +1,6 @@
 <style>
 #mgamb{--pri:#1f5fbf;--pri-cl:rgba(31,95,191,.08);--pri-md:rgba(31,95,191,.18);--tinta:rgba(15,23,42,1);--sec:rgba(71,85,105,1);--linha:rgba(15,23,42,.08);--fundo:#f6f8fb;--ok:#0f7a4a;--ok-cl:rgba(15,122,74,.1);--al:#b45309;--al-cl:rgba(180,83,9,.1);--er:#b42318;--er-cl:rgba(180,35,24,.08);
-font-family:Poppins,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);font-size:14px;line-height:1.45;width:100%;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+font-family:Poppins,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);font-size:14px;line-height:1.45;width:100%;max-width:100%;box-sizing:border-box;overflow-wrap:break-word}
 #mgamb *,#mgamb *:before,#mgamb *:after{box-sizing:border-box}
 #mgamb h2{font-size:22px;font-weight:600;margin:0}
 #mgamb h3{font-size:16px;font-weight:600;margin:0 0 12px}
@@ -107,5 +107,42 @@ font-family:Poppins,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:v
  #mgamb table.resp td.prim:before{display:none}
  #mgamb table.resp td select,#mgamb table.resp td input[type=text]{max-width:60%}
 }
+
+/* ---- contraste e destaque (v3) ---- */
+#mgamb{--pri:#0c6980;--pri-esc:#0b2a33;--pri-cl:rgba(12,105,128,.09);--pri-md:rgba(12,105,128,.28);--linha:rgba(15,23,42,.13);--fundo:#eef3f5;--tinta:#0f1f26}
+#mgamb .nw,#mgamb td b,#mgamb .bt,#mgamb .chip{white-space:nowrap}
+#mgamb td{overflow-wrap:break-word}
+#mgamb .topo{background:linear-gradient(135deg,#0b2a33 0%,#0c6980 100%);color:#fff;border-radius:18px;padding:20px 24px;box-shadow:0 6px 18px rgba(11,42,51,.22);align-items:center}
+#mgamb .topo h2{color:#fff}
+#mgamb .topo .mut{color:rgba(255,255,255,.82)}
+#mgamb .topo .pilula{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);color:#fff}
+#mgamb .topo .pilula.tuss{background:#8fe3d9;border-color:#8fe3d9;color:#0b2a33}
+#mgamb .card{border:1px solid var(--linha);box-shadow:0 2px 10px rgba(15,23,42,.06)}
+#mgamb .card > h3,#mgamb .card > .linha-bt > h3,#mgamb .card h3{position:relative;padding-left:12px}
+#mgamb .card h3:before{content:"";position:absolute;left:0;top:2px;bottom:2px;width:4px;border-radius:4px;background:var(--pri)}
+#mgamb #mg-neg{border-left:5px solid var(--pri);background:#f7fbfc}
+#mgamb #mg-negcorpo{border-top:1px dashed var(--linha);padding-top:16px}
+#mgamb h4{color:var(--pri-esc)}
+#mgamb .abas{background:#dfe9ec;padding:6px;border-radius:14px;gap:6px}
+#mgamb .aba{border:0;background:transparent;color:#24434c}
+#mgamb .aba:hover{background:rgba(255,255,255,.6)}
+#mgamb .aba.on{background:var(--pri);color:#fff;box-shadow:0 2px 8px rgba(12,105,128,.35)}
+#mgamb th{background:#dde8eb;color:var(--pri-esc);border-bottom:1px solid rgba(12,105,128,.2)}
+#mgamb tbody tr:nth-child(even) td{background:#f7fafb}
+#mgamb tbody tr:hover td{background:#eaf4f6}
+#mgamb tr.usada td{background:rgba(12,105,128,.12)!important}
+#mgamb tr.tot td{background:#dde8eb!important}
+#mgamb .kpi{background:#f3f8f9;border:1px solid var(--linha);border-left:4px solid var(--pri-md)}
+#mgamb .kpi.dest{background:linear-gradient(135deg,#0b2a33,#0c6980);border:0}
+#mgamb input[type=text],#mgamb input[type=date],#mgamb input[type=time],#mgamb select,#mgamb textarea{border-color:rgba(15,23,42,.24);background:#fff}
+#mgamb .chip{border-color:rgba(15,23,42,.18)}
+#mgamb .chip.on{background:var(--pri);border-color:var(--pri)}
+#mgamb .subseq{background:#fff;border:1px solid var(--linha);border-radius:12px;padding:10px 12px}
+#mgamb .valores{align-items:end}
+#mgamb .opcao{border:1.5px solid var(--linha)}
+#mgamb .pilula.sem{background:#fde8e6;color:#9f2a1f;border-color:transparent}
+#mgamb details summary{color:var(--pri)}
+#mgamb .busca .op.sel,#mgamb .busca .op:hover{background:#e3f0f3}
+@media (max-width:720px){ #mgamb .topo{padding:16px} #mgamb table.resp tr{border-color:var(--linha)} #mgamb table.resp tbody tr:nth-child(even) td{background:transparent} }
 </style>
-<div id="mgamb"><div class="carregando">Carregando as tabelas AMB…</div></div>
+<div id="mgamb"><div class="carregando">Carregando…</div></div>

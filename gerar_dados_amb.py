@@ -1,7 +1,7 @@
 """Gera os dados da aba Cálculo AMB (Magister).
 
 Uso:
-    python3 gerar_dados_amb.py CALCULO_AMB.xlsx PASTA_SAIDA [--depara DEPARA.xlsx|.csv] [--aba AMB]
+    python3 gerar_dados_amb.py CALCULO_AMB.xlsx PASTA_SAIDA [--depara DEPARA.xlsx|.csv] [--aba AMB] [--fonte "Produção da Conexão"]
 
 PASTA_SAIDA recebe a pasta amb/ (meta.json, AMB90.json ... CIEFAS.json e, se informado, depara.json).
 No repositório magister-anvisa-dados a saída é estatico/  ->  publicado em
@@ -126,7 +126,11 @@ def ler_depara(arq, aba=None):
 
 def main():
     args = sys.argv[1:]
-    depara, aba = None, None
+    depara, aba, fonte = None, None, None
+    if "--fonte" in args:
+        i = args.index("--fonte")
+        fonte = args[i + 1]
+        del args[i:i + 2]
     if "--aba" in args:
         i = args.index("--aba")
         aba = args[i + 1]
@@ -147,7 +151,7 @@ def main():
         pares, grupos = ler_depara(depara, aba)
         meta["depara"] = True
         with open(os.path.join(pasta, "depara.json"), "w", encoding="utf-8") as f:
-            json.dump({"gerado_em": hoje, "fonte": os.path.basename(depara), "pares": pares, "grupos": grupos},
+            json.dump({"gerado_em": hoje, "fonte": fonte or os.path.basename(depara), "pares": pares, "grupos": grupos},
                       f, ensure_ascii=False, separators=(",", ":"))
         print("de-para:", len(pares), "pares")
     elif os.path.exists(os.path.join(pasta, "depara.json")):
