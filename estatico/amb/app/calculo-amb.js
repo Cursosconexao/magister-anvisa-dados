@@ -88,7 +88,9 @@ function montar(meta, itens, depara){
 }
 function carregar(){
   if (window.MGAMB_DADOS) { var x=window.MGAMB_DADOS; montar(x.meta, x.itens, x.depara); return Promise.resolve(); }
-  function get(n){ return fetch(CFG.dados + n, {cache:"default"}).then(function(r){ if(!r.ok) throw new Error(n+" "+r.status); return r.json(); }); }
+  /* cache na janela: ao alternar entre Cálculo AMB e DE-PARA o Bubble recria o elemento; os JSON já baixados e lidos são reaproveitados */
+  var C = window.__mgambJSON = window.__mgambJSON || {};
+  function get(n){ var u = CFG.dados + n; return C[u] || (C[u] = fetch(u, {cache:"default"}).then(function(r){ if(!r.ok) throw new Error(n+" "+r.status); return r.json(); }).catch(function(e){ delete C[u]; throw e; })); }
   return Promise.all([get("meta.json")].concat(T.map(function(t){ return get(t+".json"); }))).then(function(res){
     var itens = {}; T.forEach(function(t,i){ itens[t] = res[i+1]; });
     var dp = res[0].depara ? get("depara.json").catch(function(){ return null; }) : Promise.resolve(null);
@@ -114,7 +116,7 @@ function aplicaT22(j){
 function carregaT22(){
   if (!DB.depara || !CFG.tuss || window.MGAMB_T22 === false) return;
   if (window.MGAMB_T22) { aplicaT22(window.MGAMB_T22); if ($("#mg-corpo")) trocaAba(); return; }
-  fetch(CFG.tuss, {cache:"default"}).then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(j){ aplicaT22(j); if ($("#mg-corpo")) trocaAba(); }).catch(function(){});
+  fetch(CFG.tuss, {cache:"default"}).then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(j){ window.MGAMB_T22 = j; aplicaT22(j); if ($("#mg-corpo")) trocaAba(); }).catch(function(){});
 }
 function inativoTuss(t){ var k=DB.tuss[t]; return !!(k && (k.inat || /inativ/i.test(k.sit||""))); }
 function descTuss(t){ var k=DB.tuss[t]; return k ? (k.d || k.dAmb || "") : ""; }
