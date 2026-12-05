@@ -86,6 +86,9 @@ font-family:Poppins,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:v
 #mgamb .item-conta td{vertical-align:middle}
 #mgamb .item-conta select[data-k=via]{min-width:170px}
 #mgamb .vazio{text-align:center;padding:28px 12px;color:var(--sec)}
+/* o painel do Magister tem outra classe .vazio global (ícone de lupa animado); anula aqui */
+#mgamb .vazio{width:auto;height:auto;margin:0;border:0;border-radius:0;animation:none;position:static;display:block;box-sizing:border-box}
+#mgamb .vazio::before,#mgamb .vazio::after{content:none;display:none}
 #mgamb .trava{text-align:center;padding:48px 16px}
 #mgamb .trava .ic{width:56px;height:56px;border-radius:16px;background:var(--pri-cl);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px}
 #mgamb .carregando{padding:40px;text-align:center;color:var(--sec)}

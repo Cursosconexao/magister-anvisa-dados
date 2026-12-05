@@ -91,10 +91,11 @@ function carregar(){
   /* cache na janela: ao alternar entre Cálculo AMB e DE-PARA o Bubble recria o elemento; os JSON já baixados e lidos são reaproveitados */
   var C = window.__mgambJSON = window.__mgambJSON || {};
   function get(n){ var u = CFG.dados + n; return C[u] || (C[u] = fetch(u, {cache:"default"}).then(function(r){ if(!r.ok) throw new Error(n+" "+r.status); return r.json(); }).catch(function(e){ delete C[u]; throw e; })); }
-  return Promise.all([get("meta.json")].concat(T.map(function(t){ return get(t+".json"); }))).then(function(res){
-    var itens = {}; T.forEach(function(t,i){ itens[t] = res[i+1]; });
-    var dp = res[0].depara ? get("depara.json").catch(function(){ return null; }) : Promise.resolve(null);
-    return dp.then(function(d){ montar(res[0], itens, d); });
+  /* todos os arquivos em paralelo (o de-para não espera o meta) */
+  var dp0 = get("depara.json").catch(function(){ return null; });
+  return Promise.all([get("meta.json"), dp0].concat(T.map(function(t){ return get(t+".json"); }))).then(function(res){
+    var itens = {}; T.forEach(function(t,i){ itens[t] = res[i+2]; });
+    montar(res[0], itens, res[0].depara ? res[1] : null);
   });
 }
 function tussDe(amb){ return DB.ambTuss[amb] || []; }
